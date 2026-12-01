@@ -245,14 +245,19 @@ test('desktop and mobile layouts fit, with actual document desk evidence', async
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
   const tools = page.getByRole('group', { name: 'Shaping tool', exact: true })
-  for (const width of [1440, 1024, 320, 390]) {
-    await page.setViewportSize({ width, height: 900 })
+  for (const [width, height] of [[1440, 900], [1024, 768], [901, 823], [320, 900], [390, 900]]) {
+    await page.setViewportSize({ width, height })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     for (const name of ['Carve', 'Restore']) {
       await expect(tools.getByRole('button', { name, exact: true }).locator('svg')).toBeVisible()
     }
     await expect(tools.getByRole('checkbox', { name: 'Circular border', exact: true })).toBeChecked()
-    if (width >= 900) await expect(page.getByRole('button', { name: 'Stamp privately', exact: true })).toBeInViewport()
+    if (width >= 901) {
+      const carve = await box(tools.getByRole('button', { name: 'Carve', exact: true }))
+      const undo = await box(page.getByRole('button', { name: 'Undo shaping', exact: true }))
+      expect(Math.abs(carve.y - undo.y)).toBeLessThan(2)
+      await expect(page.getByRole('button', { name: 'Stamp privately', exact: true })).toBeInViewport()
+    }
   }
   const { b } = await studio(page)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

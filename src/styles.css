@@ -122,6 +122,10 @@ kbd { font-family:inherit; font-size:12px; border:1px solid #b4bda2; border-radi
 .toast.shown { opacity:1; transform:translate(-50%,0); }
 @keyframes arrive { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
 @media(min-width:901px) {
+ .design-stage { grid-template-columns:minmax(0,1fr) minmax(400px,1fr); }
+ .carving-tools { flex-wrap:nowrap; }
+ .tool-toggle button { padding-inline:8px; }
+ .cut-widths button { width:26px; }
  .app-shell.desk-open { max-width:none; padding:0 18px; }
  .desk-open .site-header { min-height:72px; }
  .desk-open .stamp-stage { padding:12px 0; }
@@ -142,7 +146,7 @@ kbd { font-family:inherit; font-size:12px; border:1px solid #b4bda2; border-radi
  .desk-open .paper-caption { width:min(100%,calc((100dvh - 175px) * 1.5)); max-width:none; }
 }
 @media(min-width:901px) and (max-height:870px) {
- .design-workspace { max-width:380px; }
+ .design-workspace { max-width:400px; }
  .design-stage { padding-top:20px; padding-bottom:20px; }
 }
 @media(min-width:901px) and (max-height:820px) {
