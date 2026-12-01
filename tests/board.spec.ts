@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
+import { crc32 } from 'node:zlib'
 
 async function pixels(locator: Locator) {
   return locator.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
@@ -26,6 +27,19 @@ async function land(page: Page, cursor: Locator, x=.5, y=.5) {
 async function share(page: Page) {
   await page.getByRole('button',{name:/^(Share to board|Retry sharing)$/}).click()
   await expect(page.getByText('Shared. Your mark stays here.',{exact:true})).toBeVisible()
+}
+
+async function waitForSavedDraft(page: Page) {
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve, reject) => {
+    const open = indexedDB.open('make-your-mark', 1)
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const read = db.transaction('drafts').objectStore('drafts').get('shared-board-draft-v1')
+      read.onsuccess = () => { db.close(); resolve(!!read.result) }
+      read.onerror = () => { db.close(); reject(read.error) }
+    }
+  }))).toBe(true)
 }
 
 test('public viewing needs no stamp; two independent visitors append concurrently and survive refresh', async ({ browser }) => {
@@ -61,6 +75,7 @@ test('a local draft recovers after refresh; undo and discard never remove commun
   const community = await pixels(page.getByTestId('shared-artwork'))
   await land(page,cursor,.4,.5)
   const draft = await pixels(page.getByTestId('shared-draft'))
+  await waitForSavedDraft(page)
   await page.reload()
   await page.getByRole('navigation').getByRole('button',{name:'Shared board',exact:true}).click()
   await expect(page.getByText('Draft restored. Not shared yet.',{exact:true})).toBeVisible()
@@ -69,6 +84,45 @@ test('a local draft recovers after refresh; undo and discard never remove commun
   await page.getByRole('button',{name:'Discard',exact:true}).click()
   await expect(page.getByRole('button',{name:'Share to board',exact:true})).toBeHidden()
   await expect.poll(()=>pixels(page.getByTestId('shared-artwork'))).toBe(community)
+})
+
+test.describe('mobile sharing', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('a saved draft with WebKit PNG metadata can still be shared after refresh', async ({ page, browserName }) => {
+    if (browserName !== 'webkit') {
+      // WebKit writes this chunk natively. Simulate it for the default Chromium run.
+      const exif = Buffer.from('49492a0008000000000000000000', 'hex')
+      const chunk = Buffer.alloc(exif.length + 12)
+      chunk.writeUInt32BE(exif.length)
+      chunk.write('eXIf', 4)
+      exif.copy(chunk, 8)
+      chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+      await page.addInitScript(metadata => {
+        const toBlob = HTMLCanvasElement.prototype.toBlob
+        HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+          toBlob.call(this, blob => {
+            // Insert the metadata just after IHDR, leaving the ink pixels intact.
+            callback(blob && type === 'image/png'
+              ? new Blob([blob.slice(0, 33), new Uint8Array(metadata), blob.slice(33)], { type })
+              : blob)
+          }, type, quality)
+        }
+      }, [...chunk])
+    }
+
+    const cursor = await openBoard(page)
+    await cursor.tap()
+    await expect(page.getByRole('button', { name: 'Share to board', exact: true })).toBeEnabled()
+    const draft = await pixels(page.getByTestId('shared-draft'))
+    await waitForSavedDraft(page)
+    await page.reload()
+    await page.getByRole('navigation').getByRole('button', { name: 'Shared board', exact: true }).click()
+    await expect(page.getByText('Draft restored. Not shared yet.', { exact: true })).toBeVisible()
+    expect(await pixels(page.getByTestId('shared-draft'))).toBe(draft)
+    await share(page)
+    await expect(page.getByRole('button', { name: 'Share to board', exact: true })).toBeHidden()
+  })
 })
 
 test('an uncertain response preserves the draft, survives refresh, and retries without a duplicate', async ({ page }) => {
