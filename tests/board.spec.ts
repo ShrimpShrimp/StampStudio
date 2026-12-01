@@ -42,6 +42,35 @@ async function waitForSavedDraft(page: Page) {
   }))).toBe(true)
 }
 
+test('board layout keeps the paper prominent and the instructions visible across themes and screen sizes', async ({ page }) => {
+  const cursor = await openBoard(page)
+  const view = page.getByRole('region', { name: 'Shared board view' })
+  const instructions = page.locator('#board-hint')
+  const desktop = (await view.boundingBox())!
+  expect(desktop.width).toBeGreaterThan(1440 * .7)
+  expect((await instructions.boundingBox())!.x).toBeGreaterThan(desktop.x + desktop.width)
+
+  const root = page.locator('html')
+  const artwork = await pixels(page.getByTestId('shared-artwork'))
+  await expect(root).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await page.getByRole('button', { name: 'Dark', exact: true }).click()
+  await expect(root).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  expect(await pixels(page.getByTestId('shared-artwork'))).toBe(artwork)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const phone = (await view.boundingBox())!
+  await expect.poll(async () => (await cursor.boundingBox())!.width).toBeLessThanOrEqual(phone.width)
+  const first = (await cursor.boundingBox())!
+  expect((await instructions.boundingBox())!.y).toBeLessThan(phone.y)
+  await land(page, cursor)
+  expect((await cursor.boundingBox())!.y).toBeCloseTo(first.y, 0)
+  await expect(page.getByRole('button', { name: 'Lift stamp', exact: false })).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Dark', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(root).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+})
+
 test('public viewing needs no stamp; two independent visitors append concurrently and survive refresh', async ({ browser }) => {
   const a = await browser.newContext(), b = await browser.newContext()
   const first = await a.newPage(), second = await b.newPage()
@@ -158,6 +187,7 @@ test('an uncertain response preserves the draft, survives refresh, and retries w
 
 test('shared stamps stay in place during a drag and keep pressure, rotation, and ink choices', async ({ page }) => {
   const cursor = await openBoard(page)
+  await page.getByText('Stamp settings', { exact: true }).click()
   await page.getByRole('button',{name:'Indigo',exact:true}).click()
   await page.getByLabel('Shared stamp angle',{exact:true}).fill('45')
   await expect(cursor).toHaveAttribute('data-angle','45')
@@ -281,6 +311,7 @@ test('zoom keeps the viewed location, wheel and keys pan, and stamping follows t
   expect(bounds.left).toBeGreaterThan(1040);expect(bounds.right).toBeLessThan(1360)
   expect(bounds.top).toBeGreaterThan(640);expect(bounds.bottom).toBeLessThan(960)
   const ink=await pixels(page.getByTestId('shared-draft'))
+  await page.getByText('Stamp settings', { exact: true }).click()
   await page.getByLabel('Shared stamp angle',{exact:true}).fill('35')
   await expect(cursor).toHaveAttribute('data-angle','35')
   expect(await pixels(page.getByTestId('shared-draft'))).toBe(ink)
@@ -339,14 +370,15 @@ test('browsing starts in Move; making a stamp reveals tools and keeps new marks 
   await page.mouse.up()
   await page.getByRole('button', { name: 'Stamp on shared board', exact: true }).click()
   await expect(stampMode).toHaveAttribute('aria-pressed', 'true')
+  await page.getByText('Stamp settings', { exact: true }).click()
   await expect(page.getByLabel('Shared stamp size', { exact: true })).toBeVisible()
   const before = await page.request.get('http://127.0.0.1:8788/contributions').then(r => r.json())
   await land(page, cursor)
-  await expect(page.getByText('Not shared yet.', { exact: true })).toBeVisible()
-  await expect(page.getByText('Press around the edges, then lift.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Only you can see this draft.', { exact: true })).toBeVisible()
+  await expect(cursor).toHaveAccessibleDescription('Press and hold inside the circle. Keep holding as you move around the edge to fill in light spots.')
   const ink = await pixels(page.getByTestId('shared-draft'))
   await move.click()
-  await expect(page.getByText('Drag to move.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Drag the paper to look around.', { exact: true })).toBeVisible()
   await stampMode.click()
   await expect(stampMode).toHaveAttribute('aria-pressed', 'true')
   expect(await pixels(page.getByTestId('shared-draft'))).toBe(ink)
