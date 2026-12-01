@@ -45,10 +45,16 @@ h1 em { color:var(--ink); font-weight:400; }
 .drawing-placeholder { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; color:#f9d9c1; gap:12px; }
 .drawing-placeholder>span:first-child { font-size:38px; color:#eab5a0; }
 .drawing-placeholder>span:nth-child(2) { font-family:'Instrument Serif',Georgia,serif; font-size:30px; font-style:italic; }
-.carving-tools { display:flex; align-items:center; justify-content:center; gap:10px; background:#e9e3ce; border:1px solid #d5cbb0; border-radius:28px; padding:6px; margin:12px auto 0; width:max-content; max-width:100%; box-shadow:0 3px 0 #dbd1b6; }
+.carving-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; background:#e9e3ce; border:1px solid #d5cbb0; border-radius:28px; padding:6px; margin:12px auto 0; width:max-content; max-width:100%; box-shadow:0 3px 0 #dbd1b6; }
 .tool-toggle { display:flex; gap:2px; }
 .tool-toggle button { display:flex; align-items:center; gap:6px; min-height:40px; padding:8px 10px; border-radius:20px; font-size:14px; color:#675741; }
 .tool-toggle button.selected { background:#fff7e4; color:var(--ink); box-shadow:0 1px 3px #6f57341a; }
+.border-option { display:grid; position:relative; color:#675741; }
+.border-option input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.border-icon { display:grid; place-items:center; width:40px; height:40px; border-radius:50%; pointer-events:none; }
+.border-option input:checked + .border-icon { background:#fff7e4; color:var(--ink); box-shadow:0 1px 3px #6f57341a; }
+.border-option input:focus-visible + .border-icon { outline:2px solid var(--ink); outline-offset:2px; }
+.carving-adjustments { display:flex; align-items:center; gap:6px; }
 .cut-widths { display:flex; border-left:1px solid #d2c5a7; padding-left:4px; }
 .cut-widths button { display:grid; place-items:center; height:36px; width:28px; border-radius:50%; }
 .cut-widths button.selected { background:#d6c9aa; }
@@ -58,8 +64,6 @@ h1 em { color:var(--ink); font-weight:400; }
 .icon-button svg { width:18px; height:18px; }
 .icon-button:not(:disabled):hover { color:var(--ink); }
 .design-next { display:flex; flex-direction:column; align-items:stretch; gap:12px; margin:12px auto 0; max-width:400px; }
-.border-option { display:flex; align-items:center; gap:8px; min-height:40px; align-self:flex-start; padding:0 8px; color:#625e50; font-size:14px; cursor:pointer; }
-.border-option input { width:17px; height:17px; margin:0; accent-color:var(--ink); cursor:pointer; }
 .primary-button { background:var(--ink); color:#fff8e7; border:1px solid #822421; border-radius:5px; min-height:44px; padding:11px 16px; display:inline-flex; align-items:center; justify-content:center; gap:10px; font-size:14px; font-weight:550; box-shadow:0 3px 0 #782b28; }
 .primary-button:not(:disabled):hover { background:#b83934; }
 .destination-choice { display:flex; gap:4px; background:#e7e1ce; border-radius:5px; padding:4px; }
@@ -183,7 +187,7 @@ kbd { font-family:inherit; font-size:12px; border:1px solid #b4bda2; border-radi
  .drawing-placeholder>span:nth-child(2) { font-size:28px; }
  .carving-tools { width:100%; gap:4px; }
  .tool-toggle button { padding:8px; }
- .tool-toggle button svg { display:none; }
+ .cut-widths { padding-left:0; border-left:0; }
  .design-next { margin-top:18px; gap:12px; }
  .original-stamp { margin-right:auto; }
  .size-control { flex:1; justify-content:space-between; }

@@ -3,7 +3,7 @@ import { DESIGN_SIZE, DesignPad, StampEngine, makeCanvas, type CarvingShape } fr
 import GlobalBoard from './board/GlobalBoard'
 import StampHelp from './StampHelp'
 
-type IconName = 'pen' | 'eraser' | 'undo' | 'clear' | 'arrow' | 'back' | 'download' | 'spark' | 'check' | 'lift' | CarvingShape
+type IconName = 'pen' | 'eraser' | 'undo' | 'clear' | 'arrow' | 'back' | 'download' | 'spark' | 'check' | 'lift' | 'border' | CarvingShape
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
     pen: <><path d="m4 16-1 5 5-1L20 8a2.1 2.1 0 0 0-4-4L4 16Z" /><path d="m14 6 4 4M4 16l4 4" /></>,
@@ -19,6 +19,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     freehand: <path d="M3 16c2-8 4-12 7-12s-3 15 1 15 6-12 10-9" />,
     square: <rect x="4" y="4" width="16" height="16" rx=".5" />,
     circle: <circle cx="12" cy="12" r="8" />,
+    border: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5.5" /></>,
     triangle: <path d="m12 4 9 16H3Z" />,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
@@ -172,21 +173,23 @@ export default function App() {
             <div className="tool-toggle" role="group" aria-label="Shaping tool">
               <button className={tool === 'pen' ? 'selected' : ''} onClick={() => { setTool('pen'); designer.current!.tool = 'pen' }} aria-pressed={tool === 'pen'}><Icon name="pen" size={16} /> Carve</button>
               <button className={tool === 'eraser' ? 'selected' : ''} onClick={() => { setTool('eraser'); designer.current!.tool = 'eraser' }} aria-pressed={tool === 'eraser'}><Icon name="eraser" size={16} /> Restore</button>
+              <label className="border-option" title="Circular border">
+                <input type="checkbox" aria-label="Circular border" checked={borderEnabled} onChange={e => {
+                  setBorderEnabled(e.target.checked)
+                  designer.current?.setBorder(e.target.checked)
+                }} />
+                <span className="border-icon"><Icon name="border" size={18} /></span>
+              </label>
             </div>
-            <div className="cut-widths" role="group" aria-label="Carving width">{[{ width: 8, name: 'Fine' }, { width: 16, name: 'Line' }, { width: 28, name: 'Bold' }].map(choice => <button key={choice.width} title={choice.name} aria-label={`${choice.name} carving tool`} aria-pressed={penWidth === choice.width} className={penWidth === choice.width ? 'selected' : ''} onClick={() => { setPenWidth(choice.width); designer.current!.width = choice.width }}><span style={{ height: choice.width / 3 }} /></button>)}</div>
-            <div className="history-tools">
-              <button className="icon-button" onClick={() => designer.current?.undo()} disabled={!designState.canUndo} title="Undo shaping (⌘/Ctrl Z)" aria-label="Undo shaping"><Icon name="undo" /></button>
-              <button className="icon-button" onClick={() => designer.current?.clear()} disabled={!designState.hasInk} title="Start the stamp over" aria-label="Clear stamp design"><Icon name="clear" /></button>
+            <div className="carving-adjustments">
+              <div className="cut-widths" role="group" aria-label="Carving width">{[{ width: 8, name: 'Fine' }, { width: 16, name: 'Line' }, { width: 28, name: 'Bold' }].map(choice => <button key={choice.width} title={choice.name} aria-label={`${choice.name} carving tool`} aria-pressed={penWidth === choice.width} className={penWidth === choice.width ? 'selected' : ''} onClick={() => { setPenWidth(choice.width); designer.current!.width = choice.width }}><span style={{ height: choice.width / 3 }} /></button>)}</div>
+              <div className="history-tools">
+                <button className="icon-button" onClick={() => designer.current?.undo()} disabled={!designState.canUndo} title="Undo shaping (⌘/Ctrl Z)" aria-label="Undo shaping"><Icon name="undo" /></button>
+                <button className="icon-button" onClick={() => designer.current?.clear()} disabled={!designState.hasInk} title="Start the stamp over" aria-label="Clear stamp design"><Icon name="clear" /></button>
+              </div>
             </div>
           </div>
           <div className="design-next">
-            <label className="border-option">
-              <input type="checkbox" checked={borderEnabled} onChange={e => {
-                setBorderEnabled(e.target.checked)
-                designer.current?.setBorder(e.target.checked)
-              }} />
-              Circular border
-            </label>
             <div className="destination-choice" role="group" aria-label="Where to take your stamp"><button aria-pressed={destination === 'personal'} onClick={() => setDestination('personal')}>Personal studio</button><button aria-pressed={destination === 'board'} onClick={() => setDestination('board')}>Shared board</button></div>
             <button className="primary-button" onClick={() => useStamp()} disabled={!designState.hasInk || designState.drawing}>{destination === 'board' ? 'Stamp on shared board' : 'Stamp privately'}</button>
           </div>
