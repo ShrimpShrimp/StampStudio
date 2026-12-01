@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { DesignPad, StampEngine, context, type CarvingShape } from './canvas'
+import { DESIGN_SIZE, DesignPad, StampEngine, makeCanvas, type CarvingShape } from './canvas'
 import GlobalBoard from './board/GlobalBoard'
 import StampHelp from './StampHelp'
 
-type IconName = 'pen' | 'eraser' | 'undo' | 'clear' | 'arrow' | 'back' | 'download' | 'spark' | 'check' | 'lift' | CarvingShape
+type IconName = 'pen' | 'eraser' | 'undo' | 'clear' | 'arrow' | 'back' | 'download' | 'spark' | 'check' | 'lift' | 'border' | CarvingShape
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
     pen: <><path d="m4 16-1 5 5-1L20 8a2.1 2.1 0 0 0-4-4L4 16Z" /><path d="m14 6 4 4M4 16l4 4" /></>,
@@ -19,6 +19,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     freehand: <path d="M3 16c2-8 4-12 7-12s-3 15 1 15 6-12 10-9" />,
     square: <rect x="4" y="4" width="16" height="16" rx=".5" />,
     circle: <circle cx="12" cy="12" r="8" />,
+    border: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5.5" /></>,
     triangle: <path d="m12 4 9 16H3Z" />,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
@@ -30,6 +31,7 @@ export default function App() {
   const [stampVersion, setStampVersion] = useState(0)
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen')
   const [shape, setShape] = useState<CarvingShape>('freehand')
+  const [borderEnabled, setBorderEnabled] = useState(true)
   const [penWidth, setPenWidth] = useState(16)
   const [stampSize, setStampSize] = useState(320)
   const [designState, setDesignState] = useState({ hasInk: false, canUndo: false, drawing: false })
@@ -37,6 +39,8 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [exporting, setExporting] = useState(false)
   const designCanvas = useRef<HTMLCanvasElement>(null)
+  const borderCanvas = useRef<HTMLCanvasElement>(null)
+  const stampArtwork = useRef<HTMLCanvasElement>(null)
   const shapePreview = useRef<HTMLCanvasElement>(null)
   const previewCanvas = useRef<HTMLCanvasElement>(null)
   const originalPreview = useRef<HTMLCanvasElement>(null)
@@ -49,15 +53,13 @@ export default function App() {
   const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    const pad = new DesignPad(designCanvas.current!, shapePreview.current!, () => {
+    stampArtwork.current = makeCanvas(DESIGN_SIZE, DESIGN_SIZE)
+    const pad = new DesignPad(designCanvas.current!, shapePreview.current!, borderCanvas.current!, () => {
       const current = designer.current
       if (!current) return
       setDesignState({ hasInk: current.hasInk, canUndo: current.canUndo, drawing: current.isDrawing })
       for (const preview of [previewCanvas.current, originalPreview.current]) {
-        if (!preview) continue
-        const ctx = context(preview)
-        ctx.clearRect(0, 0, preview.width, preview.height)
-        ctx.drawImage(current.canvas, 0, 0, preview.width, preview.height)
+        if (preview) current.renderStamp(preview)
       }
     })
     pad.width = 16
@@ -91,7 +93,8 @@ export default function App() {
   function useStamp(target = destination) {
     if (!designer.current?.hasInk || designer.current.isDrawing) return
     if (target === 'board') { openBoard(); return }
-    stamper.current!.setStamp(designCanvas.current!)
+    designer.current.renderStamp(stampArtwork.current!)
+    stamper.current!.setStamp(stampArtwork.current!)
     stamper.current!.enabled = true
     stamper.current!.preview()
     setStage('stamp')
@@ -102,6 +105,7 @@ export default function App() {
   }
   function openBoard() {
     designer.current?.finish()
+    if (designer.current?.hasInk) designer.current.renderStamp(stampArtwork.current!)
     stamper.current?.hide()
     if (stamper.current) stamper.current.enabled = false
     setDestination('board'); setStampVersion(v => v + 1); setStage('board')
@@ -156,6 +160,7 @@ export default function App() {
           <div className="rubber-holder">
             <div className={`design-surface ${tool === 'eraser' ? 'erasing' : ''}`}>
               <div className="rubber-rings" aria-hidden="true" />
+              <canvas ref={borderCanvas} className="stamp-border" aria-hidden="true" />
               <canvas ref={designCanvas} aria-label="Shape your personal stamp on the circular rubber face" aria-describedby="drawing-hint" />
               <canvas ref={shapePreview} className="shape-preview" aria-hidden="true" />
               {!designState.hasInk && !designState.canUndo && !designState.drawing && <div className="drawing-placeholder" aria-hidden="true"><span>✧</span><span>{shape === 'freehand' ? 'Carve here.' : 'Drag to size.'}</span></div>}
@@ -168,11 +173,20 @@ export default function App() {
             <div className="tool-toggle" role="group" aria-label="Shaping tool">
               <button className={tool === 'pen' ? 'selected' : ''} onClick={() => { setTool('pen'); designer.current!.tool = 'pen' }} aria-pressed={tool === 'pen'}><Icon name="pen" size={16} /> Carve</button>
               <button className={tool === 'eraser' ? 'selected' : ''} onClick={() => { setTool('eraser'); designer.current!.tool = 'eraser' }} aria-pressed={tool === 'eraser'}><Icon name="eraser" size={16} /> Restore</button>
+              <label className="border-option" title="Circular border">
+                <input type="checkbox" aria-label="Circular border" checked={borderEnabled} onChange={e => {
+                  setBorderEnabled(e.target.checked)
+                  designer.current?.setBorder(e.target.checked)
+                }} />
+                <span className="border-icon"><Icon name="border" size={18} /></span>
+              </label>
             </div>
-            <div className="cut-widths" role="group" aria-label="Carving width">{[{ width: 8, name: 'Fine' }, { width: 16, name: 'Line' }, { width: 28, name: 'Bold' }].map(choice => <button key={choice.width} title={choice.name} aria-label={`${choice.name} carving tool`} aria-pressed={penWidth === choice.width} className={penWidth === choice.width ? 'selected' : ''} onClick={() => { setPenWidth(choice.width); designer.current!.width = choice.width }}><span style={{ height: choice.width / 3 }} /></button>)}</div>
-            <div className="history-tools">
-              <button className="icon-button" onClick={() => designer.current?.undo()} disabled={!designState.canUndo} title="Undo shaping (⌘/Ctrl Z)" aria-label="Undo shaping"><Icon name="undo" /></button>
-              <button className="icon-button" onClick={() => designer.current?.clear()} disabled={!designState.hasInk} title="Start the stamp over" aria-label="Clear stamp design"><Icon name="clear" /></button>
+            <div className="carving-adjustments">
+              <div className="cut-widths" role="group" aria-label="Carving width">{[{ width: 8, name: 'Fine' }, { width: 16, name: 'Line' }, { width: 28, name: 'Bold' }].map(choice => <button key={choice.width} title={choice.name} aria-label={`${choice.name} carving tool`} aria-pressed={penWidth === choice.width} className={penWidth === choice.width ? 'selected' : ''} onClick={() => { setPenWidth(choice.width); designer.current!.width = choice.width }}><span style={{ height: choice.width / 3 }} /></button>)}</div>
+              <div className="history-tools">
+                <button className="icon-button" onClick={() => designer.current?.undo()} disabled={!designState.canUndo} title="Undo shaping (⌘/Ctrl Z)" aria-label="Undo shaping"><Icon name="undo" /></button>
+                <button className="icon-button" onClick={() => designer.current?.clear()} disabled={!designState.hasInk} title="Start the stamp over" aria-label="Clear stamp design"><Icon name="clear" /></button>
+              </div>
             </div>
           </div>
           <div className="design-next">
@@ -219,7 +233,7 @@ export default function App() {
         </div>
       </section>
 
-      <GlobalBoard active={stage === 'board'} stamp={designState.hasInk ? designCanvas.current : null} version={stampVersion} onEdit={() => { setDestination('board'); editStamp() }} />
+      <GlobalBoard active={stage === 'board'} stamp={stage === 'board' && designState.hasInk ? stampArtwork.current : null} version={stampVersion} onEdit={() => { setDestination('board'); editStamp() }} />
     </main>
     <div className={`toast ${notice ? 'shown' : ''}`} role="status" aria-live="polite">{notice && <Icon name="check" size={16} />}{notice}</div>
   </div>

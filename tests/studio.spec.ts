@@ -244,10 +244,20 @@ test('export includes the form, ink and moisture, preserves editing, and exclude
 test('desktop and mobile layouts fit, with actual document desk evidence', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
-  for (const width of [1440, 1024, 320, 390]) {
-    await page.setViewportSize({ width, height: 900 })
+  const tools = page.getByRole('group', { name: 'Shaping tool', exact: true })
+  for (const [width, height] of [[1440, 900], [1024, 768], [901, 823], [320, 900], [390, 900]]) {
+    await page.setViewportSize({ width, height })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    if (width >= 900) await expect(page.getByRole('button', { name: 'Stamp privately', exact: true })).toBeInViewport()
+    for (const name of ['Carve', 'Restore']) {
+      await expect(tools.getByRole('button', { name, exact: true }).locator('svg')).toBeVisible()
+    }
+    await expect(tools.getByRole('checkbox', { name: 'Circular border', exact: true })).toBeChecked()
+    if (width >= 901) {
+      const carve = await box(tools.getByRole('button', { name: 'Carve', exact: true }))
+      const undo = await box(page.getByRole('button', { name: 'Undo shaping', exact: true }))
+      expect(Math.abs(carve.y - undo.y)).toBeLessThan(2)
+      await expect(page.getByRole('button', { name: 'Stamp privately', exact: true })).toBeInViewport()
+    }
   }
   const { b } = await studio(page)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -265,6 +275,7 @@ test('desktop and mobile layouts fit, with actual document desk evidence', async
 test('the same slide deposits more ink at a slow speed than a fast speed', async ({ page }, testInfo) => {
   async function stroke(pause: number) {
     await page.goto('./')
+    await page.getByRole('checkbox', { name: 'Circular border', exact: true }).uncheck()
     const { paper, b } = await studio(page)
     await page.mouse.move(b.x + b.width * .15, b.y + b.height * .55)
     await page.mouse.down()
@@ -299,6 +310,7 @@ test('the same turn deposits more ink when rotated slowly, with the same final a
       const start = new Date('2026-11-12T00:00:00Z')
       await page.clock.install({ time: start })
       await page.goto('./')
+      await page.getByRole('checkbox', { name: 'Circular border', exact: true }).uncheck()
       const face = await box(page.getByLabel('Shape your personal stamp on the circular rubber face', { exact: true }))
       await page.mouse.move(face.x + face.width * .32, face.y + face.height * .25)
       await page.mouse.down()
@@ -433,4 +445,83 @@ test('shape interruption keeps the existing symbol; shapes combine with freehand
   await page.getByRole('button', { name: 'Carve', exact: true }).click()
   await page.mouse.click(b.x + b.width * .5, b.y + b.height * .5)
   expect(await image(pad)).not.toBe(original)
+})
+
+test('the optional circular border previews and prints with the carving in both studios', async ({ page }) => {
+  const border = page.getByRole('checkbox', { name: 'Circular border', exact: true })
+  const ring = page.locator('canvas.stamp-border')
+  const useStamp = page.getByRole('button', { name: 'Stamp privately', exact: true })
+  await expect(border).toBeChecked()
+  await expect(useStamp).toBeDisabled()
+  const firstRing = await image(ring)
+  const geometry = await ring.evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height)
+    const inner: number[] = [], outer: number[] = []
+    for (let i = 0; i < 32; i++) {
+      const angle = i * Math.PI / 16
+      const inked: number[] = []
+      for (let radius = 191; radius < 220; radius += .5) {
+        const x = Math.floor(width / 2 + Math.cos(angle) * radius)
+        const y = Math.floor(height / 2 + Math.sin(angle) * radius)
+        if (data[(y * width + x) * 4 + 3] >= 128) inked.push(radius)
+      }
+      inner.push(Math.min(...inked))
+      outer.push(Math.max(...inked))
+    }
+    return { innerVariation: Math.max(...inner) - Math.min(...inner), outerVariation: Math.max(...outer) - Math.min(...outer) }
+  })
+  expect(geometry.outerVariation).toBeLessThan(2)
+  expect(geometry.innerVariation).toBeGreaterThan(4)
+
+  const pad = page.getByLabel('Shape your personal stamp on the circular rubber face', { exact: true })
+  const face = await box(pad)
+  await page.mouse.move(face.x + face.width * .43, face.y + face.height * .5)
+  await page.mouse.down()
+  await page.mouse.move(face.x + face.width * .57, face.y + face.height * .5)
+  await page.mouse.up()
+
+  const raw = await image(pad)
+  const preview = page.getByLabel('Live preview of your stamp', { exact: true })
+  const framed = await image(preview)
+  await border.uncheck()
+  expect(await image(preview)).not.toBe(framed)
+  expect(await image(pad)).toBe(raw)
+  await border.check()
+  expect(await image(preview)).toBe(framed)
+
+  async function rimInk(paper: Locator, x: number, y: number) {
+    return paper.evaluate((canvas: HTMLCanvasElement, { x, y }) => {
+      const { data } = canvas.getContext('2d')!.getImageData(x - 145, y - 145, 290, 290)
+      let count = 0
+      for (let row = 0; row < 290; row++) for (let col = 0; col < 290; col++) {
+        const radius = Math.hypot(col - 145, row - 145)
+        if (radius > 112 && radius < 143 && data[(row * 290 + col) * 4 + 3] > 30) count++
+      }
+      return count
+    }, { x, y })
+  }
+  await useStamp.click()
+  const paper = page.getByLabel('Your stamped composition', { exact: true })
+  const cursor = page.getByLabel('Stamping surface:', { exact: false })
+  await land(page, await box(cursor), .35, .5)
+  expect(await rimInk(paper, 630, 600)).toBeGreaterThan(300)
+
+  await page.getByRole('button', { name: 'Edit stamp', exact: true }).click()
+  await border.uncheck()
+  await useStamp.click()
+  await land(page, await box(cursor), .7, .5)
+  expect(await rimInk(paper, 1260, 600)).toBe(0)
+
+  await page.getByRole('button', { name: 'Edit stamp', exact: true }).click()
+  await expect(border).not.toBeChecked()
+  await border.check()
+  await page.getByRole('navigation').getByRole('button', { name: 'Shared board', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Refresh board', exact: true })).toBeEnabled()
+  await page.getByLabel('Shared stamping surface', { exact: true }).click()
+  expect(await rimInk(page.getByTestId('shared-draft'), 1200, 800)).toBeGreaterThan(300)
+
+  await page.reload()
+  await expect(border).toBeChecked()
+  expect((await image(ring)) === firstRing).toBe(false)
 })
