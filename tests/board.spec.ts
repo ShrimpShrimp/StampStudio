@@ -156,7 +156,7 @@ test('an uncertain response preserves the draft, survives refresh, and retries w
   await expect(page.getByRole('button',{name:'Share to board',exact:true})).toBeHidden()
 })
 
-test('shared stamp keeps pressure, sliding, rotation and ink choices; personal document stays private', async ({ page }) => {
+test('shared stamps stay in place during a drag and keep pressure, rotation, and ink choices', async ({ page }) => {
   const cursor = await openBoard(page)
   await page.getByRole('button',{name:'Indigo',exact:true}).click()
   await page.getByLabel('Shared stamp angle',{exact:true}).fill('45')
@@ -167,15 +167,23 @@ test('shared stamp keeps pressure, sliding, rotation and ink choices; personal d
   await page.mouse.move(b.x+b.width*.31,b.y+b.height*.5); await page.mouse.down()
   await page.waitForTimeout(250); await page.mouse.up()
   expect(await pixels(draft)).not.toBe(first)
+  const beforeDrag = await pixels(draft)
   await expect(page.getByRole('button',{name:'Forest',exact:true})).toBeDisabled()
   await page.getByRole('button',{name:'Lift stamp',exact:false}).click()
   await page.mouse.move(b.x+b.width*.55,b.y+b.height*.6); await page.mouse.down()
   await page.mouse.move(b.x+b.width*.8,b.y+b.height*.6,{steps:12})
-  await expect(cursor).toHaveAttribute('data-sliding','true')
+  await expect(cursor).toHaveAttribute('data-sliding','false')
   await page.mouse.up()
-  const slid = await pixels(draft)
+  expect(await pixels(draft)).not.toBe(beforeDrag)
+  const hasTrail = await draft.evaluate((canvas: HTMLCanvasElement) => {
+    // Inspect beyond the radius of the impression at the drag's start.
+    const left = Math.ceil(canvas.width * .65)
+    const { data } = canvas.getContext('2d')!.getImageData(left, 0, canvas.width - left, canvas.height)
+    return data.some((value, index) => index % 4 === 3 && value !== 0)
+  })
+  expect(hasTrail).toBe(false)
   await page.getByRole('button',{name:'Undo',exact:true}).click()
-  await expect.poll(()=>pixels(draft)).not.toBe(slid)
+  await expect.poll(()=>pixels(draft)).toBe(beforeDrag)
   const saved = await pixels(draft)
   await page.getByRole('navigation').getByRole('button',{name:'Personal studio',exact:true}).click()
   const privateCursor = page.getByLabel('Stamping surface:',{exact:false})
