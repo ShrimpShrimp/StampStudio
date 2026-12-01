@@ -19,6 +19,7 @@ async function prepare(page: Page, ink: string, x: number, y: number) {
   await page.mouse.move(b.x+b.width*.5,b.y+b.height*.72,{steps:10}); await page.mouse.up()
   await boardButton(page).click()
   await expect(page.getByRole('button',{name:'Refresh board',exact:true})).toBeEnabled()
+  await page.getByText('Stamp settings', { exact: true }).click()
   await page.getByRole('button',{name:ink,exact:true}).click()
   const cursor=page.getByLabel('Shared stamping surface',{exact:true}), c=(await cursor.boundingBox())!
   await page.mouse.click(c.x+c.width*x,c.y+c.height*y)

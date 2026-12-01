@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DESIGN_SIZE, DesignPad, StampEngine, makeCanvas, type CarvingShape } from './canvas'
 import GlobalBoard from './board/GlobalBoard'
-import StampHelp from './StampHelp'
+import StampHelp, { pressureHint } from './StampHelp'
 
 type IconName = 'pen' | 'eraser' | 'undo' | 'clear' | 'arrow' | 'back' | 'download' | 'spark' | 'check' | 'lift' | 'border' | CarvingShape
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -27,6 +27,10 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 
 export default function App() {
   const [stage, setStage] = useState<'design' | 'stamp' | 'board'>('design')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try { return localStorage.getItem('stamp-theme') === 'dark' ? 'dark' : 'light' }
+    catch { return 'light' }
+  })
   const [destination, setDestination] = useState<'personal' | 'board'>('personal')
   const [stampVersion, setStampVersion] = useState(0)
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen')
@@ -51,6 +55,12 @@ export default function App() {
   const designer = useRef<DesignPad | null>(null)
   const stamper = useRef<StampEngine | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#191919' : '#ffffff')
+    try { localStorage.setItem('stamp-theme', theme) } catch { /* The selected theme still works in this tab. */ }
+  }, [theme])
 
   useEffect(() => {
     stampArtwork.current = makeCanvas(DESIGN_SIZE, DESIGN_SIZE)
@@ -143,6 +153,10 @@ export default function App() {
         <button onClick={() => { setDestination('personal'); if (designState.hasInk) useStamp('personal'); else { editStamp(); setNotice('Make a stamp to open your studio.') } }} aria-current={stage === 'stamp' ? 'page' : undefined}>Personal studio</button>
         <button onClick={openBoard} aria-current={stage === 'board' ? 'page' : undefined}>Shared board</button>
       </nav>
+      <div className="appearance-control" role="group" aria-label="Appearance">
+        <button onClick={() => setTheme('light')} aria-pressed={theme === 'light'}>Light</button>
+        <button onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}>Dark</button>
+      </div>
     </header>
 
     <main>
@@ -211,8 +225,8 @@ export default function App() {
               <button className="primary-button export-button" onClick={exportArt} disabled={exporting || desk.pressed}><Icon name="download" /><span>{exporting ? 'Saving…' : 'Save PNG'}</span></button>
             </div>
           </div>
-          <div className={`contact-instructions ${desk.spoiled ? 'spoiled' : ''}`} role="status" aria-live="polite">
-            <p id="personal-hint">{desk.spoiled ? 'Paper soaked through. Undo or start a new document.' : desk.sliding ? 'Slower leaves more ink. Release to stop sliding.' : desk.placed ? 'Press around the edges, then lift.' : 'Tap to place. Drag to smear.'}</p>
+          <div className={`contact-instructions ${desk.spoiled ? 'spoiled' : ''}`}>
+            <p id="personal-hint" role="status">{desk.spoiled ? 'The paper is soaked. Undo or start a new document.' : desk.sliding ? 'Move slower for more ink. Release to stop.' : desk.placed ? pressureHint : 'Click or tap to place. To smear the ink, start on a new spot and drag.'}</p>
             <button className="lift-button" onClick={() => stamper.current?.lift()} disabled={!desk.placed || desk.pressed || desk.spoiled}><Icon name="lift" size={16} /> Lift stamp <kbd>Esc</kbd></button>
           </div>
           <StampHelp />
@@ -222,7 +236,7 @@ export default function App() {
                 <canvas ref={documentCanvas} className="document-art" aria-label="Illustrated request form with a stamp-here area" />
                 <canvas ref={damageCanvas} className="paper-damage" aria-label="Paper moisture and ink seepage" />
                 <canvas ref={paperCanvas} className="paper-art" aria-label="Your stamped composition" />
-                <canvas ref={cursorCanvas} className="paper-cursor" tabIndex={0} aria-label="Stamping surface: tap to place and ink; drag from a lifted stamp to slide; press a placed stamp to rock; scroll or use arrow keys to rotate before or during contact; Escape lifts" aria-describedby="personal-hint" />
+                <canvas ref={cursorCanvas} className="paper-cursor" tabIndex={0} aria-label="Stamping surface: personal document" aria-describedby="personal-hint" />
               </div>
             </div>
             <div className="paper-caption"><span>Document {desk.sheet}</span><span>Private · Save to keep</span></div>
