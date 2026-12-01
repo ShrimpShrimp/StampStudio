@@ -56,11 +56,39 @@ export async function contributionImage(id: string) {
 export async function submitContribution(value: Submission): Promise<Contribution> {
   return (await request('/contributions', { method: 'POST', body: JSON.stringify(value) })).json()
 }
+
+async function removeCanvasExif(blob: Blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10]
+  if (!signature.every((byte, index) => bytes[index] === byte)) return blob
+
+  const view = new DataView(bytes.buffer)
+  const parts: Blob[] = []
+  let start = 0
+  for (let offset = signature.length; offset < bytes.length;) {
+    const chunkOverhead = 12 // Length, type, and checksum.
+    if (offset + chunkOverhead > bytes.length) return blob
+    const end = offset + chunkOverhead + view.getUint32(offset)
+    if (end > bytes.length) return blob
+    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
+    // WebKit writes eXIf even for a freshly drawn canvas. The board does not
+    // need it, and the remaining chunks keep the original pixels and checksums.
+    if (type === 'eXIf') {
+      parts.push(blob.slice(start, offset))
+      start = end
+    }
+    offset = end
+  }
+  // Preserve the exact bytes of previously accepted drafts for share retries.
+  return parts.length ? new Blob([...parts, blob.slice(start)], { type: 'image/png' }) : blob
+}
+
 export async function encodePNG(blob: Blob) {
+  const png = await removeCanvasExif(blob)
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve((reader.result as string).split(',')[1])
     reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
+    reader.readAsDataURL(png)
   })
 }
