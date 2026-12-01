@@ -37,16 +37,18 @@ function drawStampBorder(canvas: HTMLCanvasElement) {
   const radius = 214
   const outline = new Path2D()
   const samples = 360
+  const turn = Math.PI * 2
+  const phase = Array.from({ length: 6 }, () => Math.random() * turn)
 
-  outline.arc(center, center, radius, 0, Math.PI * 2)
+  outline.arc(center, center, radius, 0, turn)
   outline.closePath()
-  // Keep the outside circular and vary the carving width along the inside edge.
+  // Randomize the inside once per editor session so it holds its shape while stamping.
   for (let i = 0; i < samples; i++) {
-    const angle = i * Math.PI * 2 / samples
-    const pressure = .54 + .27 * Math.cos(angle + .5) + .19 * Math.sin(3 * angle + .8)
-      + .11 * Math.sin(5 * angle + 2) + .07 * Math.sin(11 * angle - .3)
+    const angle = i * turn / samples
+    const pressure = .54 + .27 * Math.sin(angle + phase[0]) + .19 * Math.sin(3 * angle + phase[1])
+      + .11 * Math.sin(5 * angle + phase[2]) + .07 * Math.sin(11 * angle + phase[3])
     const width = 2.4 + 11.2 * Math.max(0, Math.min(1, pressure))
-    const innerRadius = radius - width + .5 * Math.sin(29 * angle + 1)
+    const innerRadius = radius - width + .5 * Math.sin(29 * angle + phase[4]) + .2 * Math.sin(47 * angle + phase[5])
     const x = center + innerRadius * Math.cos(angle)
     const y = center + innerRadius * Math.sin(angle)
     if (i === 0) outline.moveTo(x, y)

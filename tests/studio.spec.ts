@@ -265,6 +265,7 @@ test('desktop and mobile layouts fit, with actual document desk evidence', async
 test('the same slide deposits more ink at a slow speed than a fast speed', async ({ page }, testInfo) => {
   async function stroke(pause: number) {
     await page.goto('./')
+    await page.getByRole('checkbox', { name: 'Circular border', exact: true }).uncheck()
     const { paper, b } = await studio(page)
     await page.mouse.move(b.x + b.width * .15, b.y + b.height * .55)
     await page.mouse.down()
@@ -299,6 +300,7 @@ test('the same turn deposits more ink when rotated slowly, with the same final a
       const start = new Date('2026-11-12T00:00:00Z')
       await page.clock.install({ time: start })
       await page.goto('./')
+      await page.getByRole('checkbox', { name: 'Circular border', exact: true }).uncheck()
       const face = await box(page.getByLabel('Shape your personal stamp on the circular rubber face', { exact: true }))
       await page.mouse.move(face.x + face.width * .32, face.y + face.height * .25)
       await page.mouse.down()
@@ -437,9 +439,30 @@ test('shape interruption keeps the existing symbol; shapes combine with freehand
 
 test('the optional circular border previews and prints with the carving in both studios', async ({ page }) => {
   const border = page.getByRole('checkbox', { name: 'Circular border', exact: true })
+  const ring = page.locator('canvas.stamp-border')
   const useStamp = page.getByRole('button', { name: 'Stamp privately', exact: true })
   await expect(border).toBeChecked()
   await expect(useStamp).toBeDisabled()
+  const firstRing = await image(ring)
+  const geometry = await ring.evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height)
+    const inner: number[] = [], outer: number[] = []
+    for (let i = 0; i < 32; i++) {
+      const angle = i * Math.PI / 16
+      const inked: number[] = []
+      for (let radius = 191; radius < 220; radius += .5) {
+        const x = Math.floor(width / 2 + Math.cos(angle) * radius)
+        const y = Math.floor(height / 2 + Math.sin(angle) * radius)
+        if (data[(y * width + x) * 4 + 3] >= 128) inked.push(radius)
+      }
+      inner.push(Math.min(...inked))
+      outer.push(Math.max(...inked))
+    }
+    return { innerVariation: Math.max(...inner) - Math.min(...inner), outerVariation: Math.max(...outer) - Math.min(...outer) }
+  })
+  expect(geometry.outerVariation).toBeLessThan(2)
+  expect(geometry.innerVariation).toBeGreaterThan(4)
 
   const pad = page.getByLabel('Shape your personal stamp on the circular rubber face', { exact: true })
   const face = await box(pad)
@@ -487,4 +510,8 @@ test('the optional circular border previews and prints with the carving in both 
   await expect(page.getByRole('button', { name: 'Refresh board', exact: true })).toBeEnabled()
   await page.getByLabel('Shared stamping surface', { exact: true }).click()
   expect(await rimInk(page.getByTestId('shared-draft'), 1200, 800)).toBeGreaterThan(300)
+
+  await page.reload()
+  await expect(border).toBeChecked()
+  expect((await image(ring)) === firstRing).toBe(false)
 })
