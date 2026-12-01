@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DesignPad, StampEngine, context, type CarvingShape } from './canvas'
+import { DESIGN_SIZE, DesignPad, StampEngine, makeCanvas, type CarvingShape } from './canvas'
 import GlobalBoard from './board/GlobalBoard'
 import StampHelp from './StampHelp'
 
@@ -30,6 +30,7 @@ export default function App() {
   const [stampVersion, setStampVersion] = useState(0)
   const [tool, setTool] = useState<'pen' | 'eraser'>('pen')
   const [shape, setShape] = useState<CarvingShape>('freehand')
+  const [borderEnabled, setBorderEnabled] = useState(true)
   const [penWidth, setPenWidth] = useState(16)
   const [stampSize, setStampSize] = useState(320)
   const [designState, setDesignState] = useState({ hasInk: false, canUndo: false, drawing: false })
@@ -37,6 +38,8 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [exporting, setExporting] = useState(false)
   const designCanvas = useRef<HTMLCanvasElement>(null)
+  const borderCanvas = useRef<HTMLCanvasElement>(null)
+  const stampArtwork = useRef<HTMLCanvasElement>(null)
   const shapePreview = useRef<HTMLCanvasElement>(null)
   const previewCanvas = useRef<HTMLCanvasElement>(null)
   const originalPreview = useRef<HTMLCanvasElement>(null)
@@ -49,15 +52,13 @@ export default function App() {
   const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    const pad = new DesignPad(designCanvas.current!, shapePreview.current!, () => {
+    stampArtwork.current = makeCanvas(DESIGN_SIZE, DESIGN_SIZE)
+    const pad = new DesignPad(designCanvas.current!, shapePreview.current!, borderCanvas.current!, () => {
       const current = designer.current
       if (!current) return
       setDesignState({ hasInk: current.hasInk, canUndo: current.canUndo, drawing: current.isDrawing })
       for (const preview of [previewCanvas.current, originalPreview.current]) {
-        if (!preview) continue
-        const ctx = context(preview)
-        ctx.clearRect(0, 0, preview.width, preview.height)
-        ctx.drawImage(current.canvas, 0, 0, preview.width, preview.height)
+        if (preview) current.renderStamp(preview)
       }
     })
     pad.width = 16
@@ -91,7 +92,8 @@ export default function App() {
   function useStamp(target = destination) {
     if (!designer.current?.hasInk || designer.current.isDrawing) return
     if (target === 'board') { openBoard(); return }
-    stamper.current!.setStamp(designCanvas.current!)
+    designer.current.renderStamp(stampArtwork.current!)
+    stamper.current!.setStamp(stampArtwork.current!)
     stamper.current!.enabled = true
     stamper.current!.preview()
     setStage('stamp')
@@ -102,6 +104,7 @@ export default function App() {
   }
   function openBoard() {
     designer.current?.finish()
+    if (designer.current?.hasInk) designer.current.renderStamp(stampArtwork.current!)
     stamper.current?.hide()
     if (stamper.current) stamper.current.enabled = false
     setDestination('board'); setStampVersion(v => v + 1); setStage('board')
@@ -156,6 +159,7 @@ export default function App() {
           <div className="rubber-holder">
             <div className={`design-surface ${tool === 'eraser' ? 'erasing' : ''}`}>
               <div className="rubber-rings" aria-hidden="true" />
+              <canvas ref={borderCanvas} className="stamp-border" aria-hidden="true" />
               <canvas ref={designCanvas} aria-label="Shape your personal stamp on the circular rubber face" aria-describedby="drawing-hint" />
               <canvas ref={shapePreview} className="shape-preview" aria-hidden="true" />
               {!designState.hasInk && !designState.canUndo && !designState.drawing && <div className="drawing-placeholder" aria-hidden="true"><span>✧</span><span>{shape === 'freehand' ? 'Carve here.' : 'Drag to size.'}</span></div>}
@@ -176,6 +180,13 @@ export default function App() {
             </div>
           </div>
           <div className="design-next">
+            <label className="border-option">
+              <input type="checkbox" checked={borderEnabled} onChange={e => {
+                setBorderEnabled(e.target.checked)
+                designer.current?.setBorder(e.target.checked)
+              }} />
+              Circular border
+            </label>
             <div className="destination-choice" role="group" aria-label="Where to take your stamp"><button aria-pressed={destination === 'personal'} onClick={() => setDestination('personal')}>Personal studio</button><button aria-pressed={destination === 'board'} onClick={() => setDestination('board')}>Shared board</button></div>
             <button className="primary-button" onClick={() => useStamp()} disabled={!designState.hasInk || designState.drawing}>{destination === 'board' ? 'Stamp on shared board' : 'Stamp privately'}</button>
           </div>
@@ -219,7 +230,7 @@ export default function App() {
         </div>
       </section>
 
-      <GlobalBoard active={stage === 'board'} stamp={designState.hasInk ? designCanvas.current : null} version={stampVersion} onEdit={() => { setDestination('board'); editStamp() }} />
+      <GlobalBoard active={stage === 'board'} stamp={stage === 'board' && designState.hasInk ? stampArtwork.current : null} version={stampVersion} onEdit={() => { setDestination('board'); editStamp() }} />
     </main>
     <div className={`toast ${notice ? 'shown' : ''}`} role="status" aria-live="polite">{notice && <Icon name="check" size={16} />}{notice}</div>
   </div>

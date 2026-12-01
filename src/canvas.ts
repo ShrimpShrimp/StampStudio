@@ -31,6 +31,33 @@ export function pointOn(canvas: HTMLCanvasElement, e: { clientX: number; clientY
   }
 }
 
+function drawStampBorder(canvas: HTMLCanvasElement) {
+  const ctx = context(canvas)
+  const center = DESIGN_SIZE / 2
+  const radius = 214
+  const outline = new Path2D()
+  const samples = 360
+
+  outline.arc(center, center, radius, 0, Math.PI * 2)
+  outline.closePath()
+  // Keep the outside circular and vary the carving width along the inside edge.
+  for (let i = 0; i < samples; i++) {
+    const angle = i * Math.PI * 2 / samples
+    const pressure = .54 + .27 * Math.cos(angle + .5) + .19 * Math.sin(3 * angle + .8)
+      + .11 * Math.sin(5 * angle + 2) + .07 * Math.sin(11 * angle - .3)
+    const width = 2.4 + 11.2 * Math.max(0, Math.min(1, pressure))
+    const innerRadius = radius - width + .5 * Math.sin(29 * angle + 1)
+    const x = center + innerRadius * Math.cos(angle)
+    const y = center + innerRadius * Math.sin(angle)
+    if (i === 0) outline.moveTo(x, y)
+    else outline.lineTo(x, y)
+  }
+  outline.closePath()
+
+  ctx.fillStyle = INK
+  ctx.fill(outline, 'evenodd')
+}
+
 /** Transparent original artwork; one history entry per stroke or completed shape. */
 export class DesignPad {
   private ctx: CanvasRenderingContext2D
@@ -44,13 +71,16 @@ export class DesignPad {
   shape: CarvingShape = 'freehand'
   width = 15
   hasInk = false
+  private borderEnabled = true
   private abort = new AbortController()
 
-  constructor(readonly canvas: HTMLCanvasElement, readonly preview: HTMLCanvasElement, private changed: () => void) {
+  constructor(readonly canvas: HTMLCanvasElement, readonly preview: HTMLCanvasElement, private border: HTMLCanvasElement, private changed: () => void) {
     canvas.width = canvas.height = DESIGN_SIZE
     preview.width = preview.height = DESIGN_SIZE
+    border.width = border.height = DESIGN_SIZE
     this.ctx = context(canvas)
     this.previewCtx = context(preview)
+    drawStampBorder(border)
     const options = { signal: this.abort.signal }
     canvas.addEventListener('pointerdown', this.down, options)
     canvas.addEventListener('pointermove', this.move, options)
@@ -63,6 +93,21 @@ export class DesignPad {
 
   get canUndo() { return this.history.length > 0 }
   get isDrawing() { return this.pointer !== null }
+
+  setBorder(enabled: boolean) {
+    this.borderEnabled = enabled
+    this.border.hidden = !enabled
+    this.changed()
+  }
+
+  renderStamp(target: HTMLCanvasElement) {
+    const { width, height } = target
+    const ctx = context(target)
+    ctx.clearRect(0, 0, width, height)
+    if (this.borderEnabled) ctx.drawImage(this.border, 0, 0, width, height)
+    ctx.drawImage(this.canvas, 0, 0, width, height)
+  }
+
   private snapshot() {
     this.history.push(this.ctx.getImageData(0, 0, DESIGN_SIZE, DESIGN_SIZE))
     if (this.history.length > 30) this.history.shift()
