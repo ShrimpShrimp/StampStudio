@@ -45,10 +45,10 @@ function drawStampBorder(canvas: HTMLCanvasElement) {
   // Randomize the inside once per editor session so it holds its shape while stamping.
   for (let i = 0; i < samples; i++) {
     const angle = i * turn / samples
-    const pressure = .54 + .27 * Math.sin(angle + phase[0]) + .19 * Math.sin(3 * angle + phase[1])
-      + .11 * Math.sin(5 * angle + phase[2]) + .07 * Math.sin(11 * angle + phase[3])
-    const width = 2.4 + 11.2 * Math.max(0, Math.min(1, pressure))
-    const innerRadius = radius - width + .5 * Math.sin(29 * angle + phase[4]) + .2 * Math.sin(47 * angle + phase[5])
+    const pressure = .52 + .35 * Math.sin(angle + phase[0]) + .23 * Math.sin(3 * angle + phase[1])
+      + .14 * Math.sin(5 * angle + phase[2]) + .09 * Math.sin(11 * angle + phase[3])
+    const width = 2.5 + 13 * Math.max(0, Math.min(1, pressure))
+    const innerRadius = radius - width + .85 * Math.sin(29 * angle + phase[4]) + .35 * Math.sin(47 * angle + phase[5])
     const x = center + innerRadius * Math.cos(angle)
     const y = center + innerRadius * Math.sin(angle)
     if (i === 0) outline.moveTo(x, y)
@@ -582,7 +582,7 @@ export class StampEngine {
     if (!this.enabled || this.spoiled || (this.isPressed && e.pointerId !== this.pointer)) return
     const point = pointOn(this.overlay, e)
     this.hover = point; this.visible = true
-    if (this.interaction === 'landing') {
+    if (!this.options.shared && this.interaction === 'landing') {
       const scale = this.overlay.getBoundingClientRect().width / this.width
       if (Math.hypot(point.x - this.origin.x, point.y - this.origin.y) * scale > 8) {
         this.interaction = 'slide'; this.placed = false; this.sync()
@@ -681,7 +681,8 @@ export class StampEngine {
     }
     ctx.restore()
     ctx.fillStyle = '#816a48'; ctx.font = '17px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(this.isSliding ? 'LET IT SLIDE' : this.placed ? 'WORK THE EDGES' : 'TAP TO PLACE · DRAG TO SLIDE', this.pose.x, this.pose.y + r + 30)
+    const idleHint = this.options.shared ? 'TAP TO PLACE' : 'TAP TO PLACE · DRAG TO SLIDE'
+    ctx.fillText(this.isSliding ? 'LET IT SLIDE' : this.placed ? 'WORK THE EDGES' : idleHint, this.pose.x, this.pose.y + r + 30)
   }
 
   undo() {

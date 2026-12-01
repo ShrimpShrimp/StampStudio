@@ -24,7 +24,7 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
   const [ink, setInk] = useState<string>(INKS[0].value), [size, setSize] = useState(320)
   const [pan, setPan] = useState(false), [zoom, setZoom] = useState(1), [fit, setFit] = useState(.4)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
-  const [state, setState] = useState({ count: 0, canUndo: false, pressed: false, placed: false, sliding: false, angle: 0 })
+  const [state, setState] = useState({ count: 0, canUndo: false, pressed: false, placed: false, angle: 0 })
 
   const moving = pan || !stamp
 
@@ -102,7 +102,7 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
     composite.current.width = BOARD_WIDTH; composite.current.height = BOARD_HEIGHT
     const current = new StampEngine(paper.current!, cursor.current!, background.current!, damage.current!, () => {
       const e = engine.current; if (!e || !alive.current) return
-      setState({ count: e.count, canUndo: e.canUndo, pressed: e.isPressed, placed: e.placed, sliding: e.isSliding, angle: Math.round(e.angle) })
+      setState({ count: e.count, canUndo: e.canUndo, pressed: e.isPressed, placed: e.placed, angle: Math.round(e.angle) })
       if (!suppress.current && !e.isPressed && e.count !== lastCount.current) {
         lastCount.current = e.count; actions.current.persistContact()
       }
@@ -222,10 +222,10 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
   const disabled = !ready || busy || pending || state.pressed
   const scale = fit * zoom
 
-  const hint = moving ? 'Drag to move.' : pending || busy ? 'Sharing is being checked. Your draft is kept.' : state.sliding ? 'Slower leaves more ink. Release to stop sliding.' : state.placed ? 'Press around the edges, then lift.' : 'Tap to place. Drag to smear.'
+  const hint = moving ? 'Drag to move.' : pending || busy ? 'Sharing is being checked. Your draft is kept.' : state.placed ? 'Press around the edges, then lift.' : 'Tap to place your stamp.'
 
   return <section className="global-stage" hidden={!active} aria-label="Shared board">
-    <div className="board-heading"><h1>Shared <em>board.</em></h1><p>Add your stamp to a growing artwork.</p></div>
+    <div className="board-heading"><h1>Shared <em>board.</em></h1><p>Leave a mark to show you were here.</p></div>
     <div className="board-workspace">
       <aside className="board-tools" aria-label="Shared board tools">
         <div className="board-stamp-entry">{stamp ? <><h2>Your stamp</h2><button className="text-button" onClick={onEdit} disabled={state.pressed || busy}>Edit stamp</button></> : <><button className="primary-button" onClick={onEdit} disabled={busy}>Make a stamp</button><p>Browse now, or bring your own stamp.</p></>}</div>
@@ -241,7 +241,7 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
           <div className="board-action-pair"><button className="quiet-button" onClick={() => engine.current?.undo()} disabled={disabled || !state.canUndo}>Undo</button><button className="quiet-button" disabled={disabled} onClick={() => { clearLocal(); setMessage('Draft discarded.') }}>Discard</button></div>
           <button className="text-button" disabled={busy || state.pressed} onClick={() => void downloadDraft()}>Save draft</button>
         </div>}
-        {stamp && <StampHelp />}
+        {stamp && <StampHelp allowSlide={false} />}
       </aside>
       <div className="board-main">
         <div className="board-topline"><span>{boardConnection === 'local' ? 'Local shared preview' : boardConnection === 'unconfigured' ? 'Sharing unavailable' : loaded ? `${total} contribution${total === 1 ? '' : 's'}` : 'Opening board…'}</span><div className="board-view-tools">
