@@ -379,6 +379,8 @@ test('shapes resize in preview, commit as clean outlines, and undo as one action
     expect(await image(pad)).toBe(blank)
     await expect(page.getByRole('button', { name: 'Stamp privately', exact: true })).toBeDisabled()
     await page.mouse.up()
+    expect(await image(pad)).toBe(blank)
+    await page.getByRole('button', { name: 'Apply shape', exact: true }).click()
     expect((await stats(preview)).area).toBe(0)
     const geometry = await pad.evaluate((canvas: HTMLCanvasElement) => {
       const ctx = canvas.getContext('2d')!, d = ctx.getImageData(0, 0, 512, 512).data
@@ -401,6 +403,7 @@ test('shapes resize in preview, commit as clean outlines, and undo as one action
   }
   await page.mouse.move(b.x + b.width * .5, b.y + b.height * .5); await page.mouse.down()
   await page.mouse.move(b.x + b.width * 1.3, b.y + b.height * 1.3); await page.mouse.up()
+  await page.getByRole('button', { name: 'Apply shape', exact: true }).click()
   const outside = await pad.evaluate((canvas: HTMLCanvasElement) => {
     const data = canvas.getContext('2d')!.getImageData(0, 0, 512, 512).data
     for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) if (Math.hypot(x - 256, y - 256) > 243 && data[(y * 512 + x) * 4 + 3]) return true
@@ -408,6 +411,55 @@ test('shapes resize in preview, commit as clean outlines, and undo as one action
   })
   expect(outside).toBe(false)
   await page.getByRole('button', { name: 'Undo shaping', exact: true }).click()
+  expect(await image(pad)).toBe(blank)
+})
+
+test('moving and turning a pending shape keeps it separate until it is locked in place', async ({ page }) => {
+  const pad = page.getByLabel('Shape your personal stamp on the circular rubber face', { exact: true })
+  const preview = page.locator('.shape-preview')
+  const blank = await image(pad)
+  await page.getByRole('button', { name: 'Square', exact: true }).click()
+
+  async function drag(fromX: number, fromY: number, toX: number, toY: number) {
+    const b = await box(pad)
+    await page.mouse.move(b.x + b.width * fromX, b.y + b.height * fromY)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width * toX, b.y + b.height * toY, { steps: 6 })
+    await page.mouse.up()
+  }
+
+  await drag(.25, .25, .53, .53)
+  const sized = await image(preview)
+  await drag(.39, .39, .55, .52)
+  const moved = await image(preview)
+  expect(moved).not.toBe(sized)
+  await page.getByRole('slider', { name: 'Shape angle' }).fill('45')
+  expect(await image(preview)).not.toBe(moved)
+  expect(await image(pad)).toBe(blank)
+
+  await page.getByRole('button', { name: 'Apply shape' }).click()
+  await expect(page.getByRole('slider', { name: 'Shape angle' })).toBeHidden()
+  const locked = await image(pad)
+  expect(locked).not.toBe(blank)
+  const bounds = await pad.evaluate((canvas: HTMLCanvasElement) => {
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+    let left = canvas.width, right = 0
+    for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
+      if (pixels[4 * (y * canvas.width + x) + 3] < 128) continue
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+    }
+    return { center: (left + right) / 2, width: right - left }
+  })
+  expect(bounds.center).toBeCloseTo(.55 * 512, -1)
+  expect(bounds.width).toBeGreaterThan(195)
+
+  await drag(.55, .52, .68, .64)
+  expect(await image(pad)).toBe(locked)
+  await page.keyboard.press('Escape')
+  expect((await stats(preview)).area).toBe(0)
+  expect(await image(pad)).toBe(locked)
+  await page.getByRole('button', { name: 'Undo shaping' }).click()
   expect(await image(pad)).toBe(blank)
 })
 
@@ -424,12 +476,15 @@ test('shape interruption keeps the existing symbol; shapes combine with freehand
   // Reverse dragging preserves the same square geometry.
   await page.mouse.move(start.x + b.width * .3, start.y + b.height * .3); await page.mouse.down()
   await page.mouse.move(start.x, start.y); await page.mouse.up()
+  await page.getByRole('button', { name: 'Apply shape', exact: true }).click()
   const combined = await image(pad)
   const combinedArea = (await stats(pad)).area
   expect(combined).not.toBe(original)
   await page.getByRole('button', { name: 'Restore', exact: true }).click()
   await page.mouse.move(start.x, start.y); await page.mouse.down()
   await page.mouse.move(start.x + b.width * .3, start.y + b.height * .3); await page.mouse.up()
+  expect(await image(pad)).toBe(combined)
+  await page.getByRole('button', { name: 'Apply shape', exact: true }).click()
   expect((await stats(pad)).area).toBeLessThan(combinedArea)
   await page.getByRole('button', { name: 'Undo shaping', exact: true }).click()
   expect(await image(pad)).toBe(combined)

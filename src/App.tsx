@@ -38,7 +38,8 @@ export default function App() {
   const [borderEnabled, setBorderEnabled] = useState(true)
   const [penWidth, setPenWidth] = useState(16)
   const [stampSize, setStampSize] = useState(320)
-  const [designState, setDesignState] = useState({ hasInk: false, canUndo: false, drawing: false })
+  const [designState, setDesignState] = useState({ hasInk: false, canUndo: false, drawing: false, placementAngle: null as number | null })
+  const placing = designState.placementAngle !== null
   const [desk, setDesk] = useState({ count: 0, canUndo: false, pressed: false, placed: false, sliding: false, angle: 0, wetness: 0, spoiled: false, sheet: 1 })
   const [notice, setNotice] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -67,7 +68,7 @@ export default function App() {
     const pad = new DesignPad(designCanvas.current!, shapePreview.current!, borderCanvas.current!, () => {
       const current = designer.current
       if (!current) return
-      setDesignState({ hasInk: current.hasInk, canUndo: current.canUndo, drawing: current.isDrawing })
+      setDesignState({ hasInk: current.hasInk, canUndo: current.canUndo, drawing: current.isDrawing, placementAngle: current.placementAngle })
       for (const preview of [previewCanvas.current, originalPreview.current]) {
         if (preview) current.renderStamp(preview)
       }
@@ -84,6 +85,11 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (stage === 'design' && e.key === 'Escape' && designer.current?.placementAngle != null) {
+        e.preventDefault()
+        designer.current.cancelShape()
+        return
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault()
         if (stage === 'design') designer.current?.undo()
@@ -101,6 +107,7 @@ export default function App() {
   }, [notice])
 
   function useStamp(target = destination) {
+    if (designer.current?.placementAngle != null) { setNotice('Apply or cancel the shape first.'); return }
     if (!designer.current?.hasInk || designer.current.isDrawing) return
     if (target === 'board') { openBoard(); return }
     designer.current.renderStamp(stampArtwork.current!)
@@ -114,6 +121,7 @@ export default function App() {
     })
   }
   function openBoard() {
+    if (designer.current?.placementAngle != null) { setNotice('Apply or cancel the shape first.'); return }
     designer.current?.finish()
     if (designer.current?.hasInk) designer.current.renderStamp(stampArtwork.current!)
     stamper.current?.hide()
@@ -150,7 +158,7 @@ export default function App() {
       </a>
       <nav className="studio-nav" aria-label="Studio navigation">
         <button onClick={editStamp} aria-current={stage === 'design' ? 'page' : undefined}>Make stamp</button>
-        <button onClick={() => { setDestination('personal'); if (designState.hasInk) useStamp('personal'); else { editStamp(); setNotice('Make a stamp to open your studio.') } }} aria-current={stage === 'stamp' ? 'page' : undefined}>Personal studio</button>
+        <button onClick={() => { setDestination('personal'); if (designState.hasInk || placing) useStamp('personal'); else { editStamp(); setNotice('Make a stamp to open your studio.') } }} aria-current={stage === 'stamp' ? 'page' : undefined}>Personal studio</button>
         <button onClick={openBoard} aria-current={stage === 'board' ? 'page' : undefined}>Shared board</button>
       </nav>
       <div className="appearance-control" role="group" aria-label="Appearance">
@@ -163,7 +171,7 @@ export default function App() {
       <section className="design-stage stage" hidden={stage !== 'design'} aria-label="Design your stamp">
         <div className="design-intro">
           <h1>Made by hand.<br />{' '}Marked <em>by you.</em></h1>
-          <p className="intro-copy" id="drawing-hint">{shape === 'freehand' ? 'Carve a symbol. Your lines become the stamp.' : `Drag to size your ${shape}. Release to ${tool === 'eraser' ? 'restore' : 'carve'}.`}</p>
+          <p className="intro-copy" id="drawing-hint">{shape === 'freehand' ? 'Carve a symbol. Your lines become the stamp.' : `Drag to size your ${shape}, then adjust its placement.`}</p>
           <p className="intro-footnote">Wobbly lines welcome.</p>
           <div className="preview-note" hidden={!designState.hasInk}>
             <div className="stamp-preview"><canvas ref={previewCanvas} width="128" height="128" aria-label="Live preview of your stamp" /></div>
@@ -172,18 +180,42 @@ export default function App() {
         </div>
         <div className="design-workspace">
           <div className="rubber-holder">
-            <div className={`design-surface ${tool === 'eraser' ? 'erasing' : ''}`}>
+            <div className={`design-surface ${tool === 'eraser' ? 'erasing' : ''} ${placing ? 'placing' : ''}`}>
               <div className="rubber-rings" aria-hidden="true" />
               <canvas ref={borderCanvas} className="stamp-border" aria-hidden="true" />
-              <canvas ref={designCanvas} aria-label="Shape your personal stamp on the circular rubber face" aria-describedby="drawing-hint" />
+              <canvas ref={designCanvas} aria-label="Shape your personal stamp on the circular rubber face"
+                aria-describedby={placing ? 'shape-position-hint' : 'drawing-hint'} tabIndex={placing ? 0 : undefined}
+                onKeyDown={e => {
+                  if (!placing) return
+                  const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+                  if (direction) {
+                    e.preventDefault()
+                    const step = e.shiftKey ? 12 : 3
+                    designer.current?.nudgeShape(direction[0] * step, direction[1] * step)
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault()
+                    designer.current?.applyShape()
+                  }
+                }} />
               <canvas ref={shapePreview} className="shape-preview" aria-hidden="true" />
-              {!designState.hasInk && !designState.canUndo && !designState.drawing && <div className="drawing-placeholder" aria-hidden="true"><span>✧</span><span>{shape === 'freehand' ? 'Carve here.' : 'Drag to size.'}</span></div>}
+              {!designState.hasInk && !designState.canUndo && !designState.drawing && !placing && <div className="drawing-placeholder" aria-hidden="true"><span>✧</span><span>{shape === 'freehand' ? 'Carve here.' : 'Drag to size.'}</span></div>}
             </div>
           </div>
-          <div className="shape-tools" role="group" aria-label="Carving shape">
+          {placing && <div className="shape-placement design-next" role="group" aria-label="Position shape">
+            <p id="shape-position-hint">Drag the shape to move it. Apply to lock it in.</p>
+            <label className="shape-angle"><span>Angle</span>
+              <input type="range" min="-180" max="180" step="1" value={designState.placementAngle ?? 0} aria-label="Shape angle" aria-valuetext={`${designState.placementAngle} degrees`} disabled={designState.drawing} onChange={e => designer.current?.turnShape(Number(e.target.value))} />
+              <span aria-hidden="true">{designState.placementAngle}°</span>
+            </label>
+            <div className="shape-placement-actions">
+              <button className="quiet-button" onClick={() => designer.current?.cancelShape()}>Cancel</button>
+              <button className="primary-button" disabled={designState.drawing} onClick={() => designer.current?.applyShape()}>Apply shape</button>
+            </div>
+          </div>}
+          <div className="shape-tools" hidden={placing} role="group" aria-label="Carving shape">
             {(['freehand', 'square', 'circle', 'triangle'] as const).map(value => <button key={value} aria-pressed={shape === value} disabled={designState.drawing} onClick={() => { setShape(value); designer.current!.shape = value }}><Icon name={value} size={18} /><span>{value === 'freehand' ? 'Freehand' : value[0].toUpperCase() + value.slice(1)}</span></button>)}
           </div>
-          <div className="carving-tools">
+          <div className="carving-tools" hidden={placing}>
             <div className="tool-toggle" role="group" aria-label="Shaping tool">
               <button className={tool === 'pen' ? 'selected' : ''} onClick={() => { setTool('pen'); designer.current!.tool = 'pen' }} aria-pressed={tool === 'pen'}><Icon name="pen" size={16} /> Carve</button>
               <button className={tool === 'eraser' ? 'selected' : ''} onClick={() => { setTool('eraser'); designer.current!.tool = 'eraser' }} aria-pressed={tool === 'eraser'}><Icon name="eraser" size={16} /> Restore</button>
@@ -203,7 +235,7 @@ export default function App() {
               </div>
             </div>
           </div>
-          <div className="design-next">
+          <div className="design-next" hidden={placing}>
             <div className="destination-choice" role="group" aria-label="Where to take your stamp"><button aria-pressed={destination === 'personal'} onClick={() => setDestination('personal')}>Personal studio</button><button aria-pressed={destination === 'board'} onClick={() => setDestination('board')}>Shared board</button></div>
             <button className="primary-button" onClick={() => useStamp()} disabled={!designState.hasInk || designState.drawing}>{destination === 'board' ? 'Stamp on shared board' : 'Stamp privately'}</button>
           </div>

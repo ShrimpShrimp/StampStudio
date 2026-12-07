@@ -61,6 +61,14 @@ function drawStampBorder(canvas: HTMLCanvasElement) {
 }
 
 /** Transparent original artwork; one history entry per stroke or completed shape. */
+type ShapeDraft = Point & {
+  shape: Exclude<CarvingShape, 'freehand'>
+  tool: 'pen' | 'eraser'
+  width: number
+  side: number
+  angle: number
+}
+
 export class DesignPad {
   private ctx: CanvasRenderingContext2D
   private previewCtx: CanvasRenderingContext2D
@@ -69,6 +77,8 @@ export class DesignPad {
   private previous: Point | null = null
   private start: Point | null = null
   private gesture: { shape: CarvingShape; tool: 'pen' | 'eraser'; width: number } | null = null
+  private placement: ShapeDraft | null = null
+  private moveOrigin: Point | null = null
   tool: 'pen' | 'eraser' = 'pen'
   shape: CarvingShape = 'freehand'
   width = 15
@@ -95,6 +105,7 @@ export class DesignPad {
 
   get canUndo() { return this.history.length > 0 }
   get isDrawing() { return this.pointer !== null }
+  get placementAngle() { return this.placement?.angle ?? null }
 
   setBorder(enabled: boolean) {
     this.borderEnabled = enabled
@@ -119,11 +130,16 @@ export class DesignPad {
     e.preventDefault()
     const start = pointOn(this.canvas, e)
     if (Math.hypot(start.x - DESIGN_SIZE / 2, start.y - DESIGN_SIZE / 2) > DESIGN_SIZE * .47) return
-    this.gesture = { shape: this.shape, tool: this.tool, width: this.width }
-    if (this.shape === 'freehand') this.snapshot()
     this.pointer = e.pointerId
     this.canvas.setPointerCapture(e.pointerId)
     this.start = this.previous = start
+    if (this.placement) {
+      this.moveOrigin = { x: this.placement.x, y: this.placement.y }
+      this.changed()
+      return
+    }
+    this.gesture = { shape: this.shape, tool: this.tool, width: this.width }
+    if (this.shape === 'freehand') this.snapshot()
     if (this.shape === 'freehand') this.stroke(start, start)
     else this.changed()
   }
@@ -151,10 +167,13 @@ export class DesignPad {
   }
   private move = (e: PointerEvent) => {
     if (e.pointerId !== this.pointer || !this.previous) return
-    if (this.gesture?.shape !== 'freehand') {
+    if (this.moveOrigin) {
+      this.dragPlacement(pointOn(this.canvas, e))
+      return
+    }
+    if (this.gesture && this.gesture.shape !== 'freehand') {
       this.previous = pointOn(this.canvas, e)
-      this.previewCtx.clearRect(0, 0, DESIGN_SIZE, DESIGN_SIZE)
-      this.drawShape(this.previewCtx, this.previous, true)
+      this.drawPreview(this.sizedShape(this.previous))
       return
     }
     const samples = e.getCoalescedEvents?.() ?? []
@@ -166,42 +185,91 @@ export class DesignPad {
   }
   private up = (e: PointerEvent) => {
     if (e.pointerId !== this.pointer) return
-    if (this.gesture?.shape !== 'freehand') this.previous = pointOn(this.canvas, e)
+    if (this.moveOrigin) this.dragPlacement(pointOn(this.canvas, e))
+    else if (this.gesture?.shape !== 'freehand') this.previous = pointOn(this.canvas, e)
     this.end(true)
   }
-  private drawShape(ctx: CanvasRenderingContext2D, end: Point, preview = false) {
-    if (!this.start || !this.gesture) return false
+  private sizedShape(end: Point): ShapeDraft | null {
+    if (!this.start || !this.gesture || this.gesture.shape === 'freehand') return null
     const dx = end.x - this.start.x, dy = end.y - this.start.y
     const side = Math.max(Math.abs(dx), Math.abs(dy))
-    if (side < 4) return false
-    const x = dx < 0 ? this.start.x - side : this.start.x
-    const y = dy < 0 ? this.start.y - side : this.start.y
+    if (side < 4) return null
+    return { ...this.gesture, shape: this.gesture.shape, side, angle: 0,
+      x: this.start.x + (dx < 0 ? -side : side) / 2,
+      y: this.start.y + (dy < 0 ? -side : side) / 2 }
+  }
+  private drawShape(ctx: CanvasRenderingContext2D, draft: ShapeDraft, preview = false) {
+    const half = draft.side / 2
     ctx.save()
     ctx.beginPath(); ctx.arc(DESIGN_SIZE / 2, DESIGN_SIZE / 2, DESIGN_SIZE * .47, 0, Math.PI * 2); ctx.clip()
-    ctx.globalCompositeOperation = !preview && this.gesture.tool === 'eraser' ? 'destination-out' : 'source-over'
+    ctx.translate(draft.x, draft.y)
+    ctx.rotate(draft.angle * Math.PI / 180)
+    ctx.globalCompositeOperation = !preview && draft.tool === 'eraser' ? 'destination-out' : 'source-over'
     ctx.strokeStyle = INK
-    ctx.lineWidth = this.gesture.width * (this.gesture.tool === 'eraser' ? 2 : 1)
+    ctx.lineWidth = draft.width * (draft.tool === 'eraser' ? 2 : 1)
     ctx.lineJoin = 'round'
     if (preview) ctx.setLineDash([10, 6])
     ctx.beginPath()
-    if (this.gesture.shape === 'circle') ctx.arc(x + side / 2, y + side / 2, side / 2, 0, Math.PI * 2)
-    else if (this.gesture.shape === 'square') ctx.rect(x, y, side, side)
-    else { ctx.moveTo(x + side / 2, y); ctx.lineTo(x + side, y + side); ctx.lineTo(x, y + side); ctx.closePath() }
+    if (draft.shape === 'circle') ctx.arc(0, 0, half, 0, Math.PI * 2)
+    else if (draft.shape === 'square') ctx.rect(-half, -half, draft.side, draft.side)
+    else { ctx.moveTo(0, -half); ctx.lineTo(half, half); ctx.lineTo(-half, half); ctx.closePath() }
     ctx.stroke(); ctx.restore()
-    return true
   }
-  private end(commit: boolean) {
+  private drawPreview(draft: ShapeDraft | null) {
+    this.previewCtx.clearRect(0, 0, DESIGN_SIZE, DESIGN_SIZE)
+    if (draft) this.drawShape(this.previewCtx, draft, true)
+  }
+  private positionShape(x: number, y: number) {
+    if (!this.placement) return
+    const center = DESIGN_SIZE / 2
+    const dx = x - center, dy = y - center
+    const scale = Math.max(1, Math.hypot(dx, dy) / (DESIGN_SIZE * .47))
+    this.placement.x = center + dx / scale
+    this.placement.y = center + dy / scale
+    this.drawPreview(this.placement)
+  }
+  private dragPlacement(point: Point) {
+    if (!this.start || !this.moveOrigin) return
+    this.positionShape(this.moveOrigin.x + point.x - this.start.x, this.moveOrigin.y + point.y - this.start.y)
+  }
+  nudgeShape(x: number, y: number) {
+    if (!this.placement || this.isDrawing) return
+    this.positionShape(this.placement.x + x, this.placement.y + y)
+  }
+  turnShape(angle: number) {
+    if (!this.placement || this.isDrawing || !Number.isFinite(angle)) return
+    this.placement.angle = angle
+    this.drawPreview(this.placement)
+    this.changed()
+  }
+  applyShape() {
+    if (!this.placement || this.isDrawing) return
+    this.snapshot()
+    this.drawShape(this.ctx, this.placement)
+    this.placement = null
+    this.drawPreview(null)
+    this.refresh()
+  }
+  cancelShape() {
+    if (!this.placement) return
+    this.finish()
+    this.placement = null
+    this.drawPreview(null)
+    this.changed()
+  }
+  private end(completed: boolean) {
     const id = this.pointer
     if (id === null) return
-    if (commit && this.gesture?.shape !== 'freehand' && this.start && this.previous && Math.max(Math.abs(this.previous.x - this.start.x), Math.abs(this.previous.y - this.start.y)) >= 4) {
-      this.snapshot()
-      this.drawShape(this.ctx, this.previous)
+    if (this.placement && this.moveOrigin && !completed) {
+      Object.assign(this.placement, this.moveOrigin)
+    } else if (!this.placement && completed && this.previous) {
+      this.placement = this.sizedShape(this.previous)
     }
     this.pointer = null
-    this.previous = this.start = null
+    this.previous = this.start = this.moveOrigin = null
     this.gesture = null
-    this.previewCtx.clearRect(0, 0, DESIGN_SIZE, DESIGN_SIZE)
-    if (id !== null && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
+    this.drawPreview(this.placement)
+    if (this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id)
     this.refresh()
   }
   finish = () => this.end(false)
@@ -214,12 +282,13 @@ export class DesignPad {
   }
   undo() {
     if (this.isDrawing) return
+    if (this.placement) { this.cancelShape(); return }
     const image = this.history.pop()
     if (image) this.ctx.putImageData(image, 0, 0)
     this.refresh()
   }
   clear() {
-    if (!this.hasInk || this.isDrawing) return
+    if (!this.hasInk || this.isDrawing || this.placement) return
     this.snapshot()
     this.ctx.clearRect(0, 0, DESIGN_SIZE, DESIGN_SIZE)
     this.refresh()
