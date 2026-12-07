@@ -28,7 +28,7 @@ Local tests use installed Google Chrome. CI installs Playwright Chromium. To use
 
 ## At the workbench
 
-Shape a personal symbol inside the circular rubber face. **Carve** adds a line; **Restore** removes part of it. Keep **Freehand**, or choose **Square**, **Circle**, or **Triangle**. Drag from one corner to size an outline, then release to carve it; the preview follows your drag without leaving intermediate shapes. Shapes keep their proportions and use the same fine, medium, or bold line widths. **Restore** also works with shapes. Undo removes a whole shape in one step; an interrupted shape drag leaves the design unchanged. The preview shows which lines will carry ink. The warm cut-line appearance is a visual treatment; the original artwork is retained as a transparent mask, not inverted into a different design.
+Shape a personal symbol inside the circular rubber face. **Carve** adds a line; **Restore** removes part of it. Keep **Freehand**, or choose **Square**, **Circle**, or **Triangle**. Drag from one corner to size an outline. Release, then drag on the stamp to move the outline or use Angle to turn it. Choose **Apply shape** to lock it into the carving. Shapes keep their proportions and use the same fine, medium, or bold line widths. **Restore** also works with shapes. Undo removes a whole shape in one step; an interrupted shape drag leaves the design unchanged. The preview shows which lines will carry ink. The warm cut-line appearance is a visual treatment; the original artwork is retained as a transparent mask, not inverted into a different design.
 
 ## At the desk
 
