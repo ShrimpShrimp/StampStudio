@@ -679,10 +679,57 @@ export class StampEngine {
       ctx.beginPath(); ctx.arc(local.x, local.y, 14, 0, Math.PI * 2); ctx.stroke()
       ctx.fillStyle = this.ink; ctx.beginPath(); ctx.arc(local.x, local.y, 3, 0, Math.PI * 2); ctx.fill()
     }
+    if (this.placed && !this.isPressed) this.drawPressureCue(ctx, r)
     ctx.restore()
-    ctx.fillStyle = '#816a48'; ctx.font = '17px sans-serif'; ctx.textAlign = 'center'
+    if (this.placed && this.isPressed && !this.isSliding) return
+    ctx.fillStyle = '#705a3c'; ctx.textAlign = 'center'
+    if (this.placed) {
+      const size = Math.max(17, 11 * this.width / Math.max(1, this.overlay.clientWidth))
+      ctx.font = `500 ${size}px sans-serif`
+      const caption = 'Hold and move'
+      const halfWidth = ctx.measureText(caption).width / 2 + 6
+      const x = Math.max(halfWidth, Math.min(this.pose.x, this.width - halfWidth))
+      const below = this.pose.y + r + size * 1.35
+      ctx.fillText(caption, x, below < this.height - 6 ? below : this.pose.y - r - size * .45)
+      return
+    }
+    ctx.font = '17px sans-serif'
     const idleHint = this.options.shared ? 'TAP TO PLACE' : 'TAP TO PLACE · DRAG TO SLIDE'
-    ctx.fillText(this.isSliding ? 'LET IT SLIDE' : this.placed ? 'WORK THE EDGES' : idleHint, this.pose.x, this.pose.y + r + 30)
+    ctx.fillText(this.isSliding ? 'LET IT SLIDE' : idleHint, this.pose.x, this.pose.y + r + 30)
+  }
+
+  private drawPressureCue(ctx: CanvasRenderingContext2D, radius: number) {
+    ctx.save()
+    ctx.scale(radius / 73, radius / 73)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.globalAlpha = .76
+    for (const [width, color] of [[4, '#faf9f6'], [2, '#563c37']] as const) {
+      ctx.lineWidth = width
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.arc(0, 0, 57, -1.09, -.58)
+      ctx.moveTo(48, -38); ctx.lineTo(48, -31); ctx.lineTo(41, -32)
+      ctx.stroke()
+    }
+    ctx.translate(11, -43)
+    ctx.scale(1.35, 1.35)
+    ctx.lineWidth = 1.6
+    ctx.strokeStyle = '#563c37'
+    ctx.beginPath()
+    ctx.moveTo(5, 15)
+    ctx.lineTo(2, 11)
+    ctx.quadraticCurveTo(1, 8, 4, 9)
+    ctx.lineTo(6, 11)
+    ctx.lineTo(6, 3)
+    ctx.quadraticCurveTo(8, 0, 10, 3)
+    ctx.lineTo(10, 8)
+    ctx.quadraticCurveTo(12, 7, 16, 9)
+    ctx.quadraticCurveTo(19, 10, 18, 14)
+    ctx.quadraticCurveTo(17, 20, 12, 20)
+    ctx.quadraticCurveTo(8, 20, 5, 15)
+    ctx.stroke()
+    ctx.restore()
   }
 
   undo() {

@@ -202,7 +202,7 @@ test('too much contact visibly dampens and spoils the paper; fresh document and 
   await expect(cursor).toHaveAttribute('data-condition', 'soaked', { timeout: 10000 })
   await page.mouse.up()
   await expect(cursor).toHaveAttribute('data-pressed', 'false')
-  await expect(page.getByText('Paper soaked through. Undo or start a new document.', { exact: true })).toBeVisible()
+  await expect(page.getByText('The paper is soaked. Undo or start a new document.', { exact: true })).toBeVisible()
   const spoiled = await image(paper)
   if (process.env.CAPTURE_PROCESS) await page.screenshot({ path: 'docs/process/06-soaked-document.jpg', fullPage: true })
   await page.mouse.click(p.x + 200, p.y)

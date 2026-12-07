@@ -4,7 +4,7 @@ import { boardConnection, BoardRequestError, contributionImage, encodePNG, listC
 import { readDraft, saveDraft } from './drafts'
 import { BOARD_HEIGHT, BOARD_WIDTH, INKS, type Draft } from './types'
 import './board.css'
-import StampHelp from '../StampHelp'
+import StampHelp, { pressureHint } from '../StampHelp'
 
 type Props = { active: boolean; stamp: HTMLCanvasElement | null; version: number; onEdit: () => void }
 export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
@@ -32,7 +32,7 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
     if (!background.current || !composite.current) return
     const ctx = context(background.current)
     ctx.clearRect(0,0,BOARD_WIDTH,BOARD_HEIGHT)
-    ctx.fillStyle = '#fffdf6'; ctx.fillRect(0,0,BOARD_WIDTH,BOARD_HEIGHT)
+    ctx.fillStyle = '#faf9f6'; ctx.fillRect(0,0,BOARD_WIDTH,BOARD_HEIGHT)
     ctx.drawImage(composite.current,0,0)
   }
   function queueSave(value: Draft | null) {
@@ -142,7 +142,7 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
   useEffect(() => {
     if (!active || !viewport.current) return
     const observer = new ResizeObserver(([entry]) => {
-      const next = Math.max(.08, Math.min((entry.contentRect.width - 40) / BOARD_WIDTH, (entry.contentRect.height - 40) / BOARD_HEIGHT))
+      const next = Math.max(.08, Math.min((entry.contentRect.width - 16) / BOARD_WIDTH, (entry.contentRect.height - 16) / BOARD_HEIGHT))
       const ratio = next / fitScale.current
       fitScale.current = next; setFit(next)
       setOffset(current => ({ x: current.x * ratio, y: current.y * ratio }))
@@ -222,34 +222,21 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
   const disabled = !ready || busy || pending || state.pressed
   const scale = fit * zoom
 
-  const hint = moving ? 'Drag to move.' : pending || busy ? 'Sharing is being checked. Your draft is kept.' : state.placed ? 'Press around the edges, then lift.' : 'Tap to place your stamp.'
+  const hint = moving ? 'Drag the paper to look around.'
+    : pending || busy ? 'Checking your share. Your draft stays here.'
+    : state.placed ? pressureHint
+    : 'Click or tap the paper where you want your mark. The first print will be uneven.'
 
   return <section className="global-stage" hidden={!active} aria-label="Shared board">
-    <div className="board-heading"><h1>Shared <em>board.</em></h1><p>Leave a mark to show you were here.</p></div>
     <div className="board-workspace">
-      <aside className="board-tools" aria-label="Shared board tools">
-        <div className="board-stamp-entry">{stamp ? <><h2>Your stamp</h2><button className="text-button" onClick={onEdit} disabled={state.pressed || busy}>Edit stamp</button></> : <><button className="primary-button" onClick={onEdit} disabled={busy}>Make a stamp</button><p>Browse now, or bring your own stamp.</p></>}</div>
-        {stamp && <div className="board-stamp-controls">
-          <fieldset disabled={disabled || hasDraft || state.count > 0}><legend>Ink</legend><div className="board-inks">{INKS.map(color => <button key={color.value} className={ink === color.value ? 'selected' : ''} aria-label={color.name} aria-pressed={ink === color.value} style={{ '--ink': color.value } as React.CSSProperties} onClick={() => { setInk(color.value); engine.current!.options.ink = color.value }} />)}</div>{hasDraft && <small>Share or discard to change ink.</small>}</fieldset>
-          <label className="board-control">Size<input aria-label="Shared stamp size" type="range" min="120" max="520" step="10" value={size} disabled={disabled || state.placed} onChange={e => { setSize(+e.target.value); engine.current!.size = +e.target.value; engine.current!.preview() }} /></label>
-          <label className="board-control">Angle <span><input aria-label="Shared stamp angle" type="number" value={state.angle} min="-180" max="180" step="5" disabled={disabled} onChange={e => e.target.value !== '' && engine.current?.setAngle(+e.target.value)} /> °</span></label>
-          <button className="quiet-button" onClick={() => engine.current?.lift()} disabled={disabled || !state.placed}>Lift stamp <kbd>Esc</kbd></button>
-        </div>}
-        {hasDraft && <div className="board-draft-tools"><h2>Your draft</h2>
-          <p className="board-draft-status" role="status" aria-live="polite">{pending ? 'Sharing isn’t confirmed. Retry won’t add a duplicate. Editing is paused.' : message || 'Not shared yet.'}</p>
-          <button className="primary-button board-share" onClick={() => void commit()} disabled={busy || state.pressed || !loaded || boardConnection === 'unconfigured'}>{busy ? 'Sharing…' : pending ? 'Retry sharing' : 'Share to board'}</button>
-          <div className="board-action-pair"><button className="quiet-button" onClick={() => engine.current?.undo()} disabled={disabled || !state.canUndo}>Undo</button><button className="quiet-button" disabled={disabled} onClick={() => { clearLocal(); setMessage('Draft discarded.') }}>Discard</button></div>
-          <button className="text-button" disabled={busy || state.pressed} onClick={() => void downloadDraft()}>Save draft</button>
-        </div>}
-        {stamp && <StampHelp allowSlide={false} />}
-      </aside>
-      <div className="board-main">
-        <div className="board-topline"><span>{boardConnection === 'local' ? 'Local shared preview' : boardConnection === 'unconfigured' ? 'Sharing unavailable' : loaded ? `${total} contribution${total === 1 ? '' : 's'}` : 'Opening board…'}</span><div className="board-view-tools">
-          <div className="board-modes" role="group" aria-label="Board interaction"><button aria-pressed={!moving} disabled={!stamp || state.pressed || busy || pending} onClick={() => setPan(false)}>Stamp</button><button ref={moveButton} aria-pressed={moving} onClick={() => { engine.current?.lift(); setPan(true) }} disabled={state.pressed}>Move</button></div>
-          <div className="board-zoom" role="group" aria-label="Board zoom"><button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => changeZoom(Math.max(1,zoom-.5))}>−</button><button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }) }}>Fit</button><button aria-label="Zoom in" disabled={zoom >= 4} onClick={() => changeZoom(Math.min(4,zoom+.5))}>+</button></div>
-          <button aria-label="Refresh board" onClick={() => void synchronize().catch(() => setMessage('Couldn’t refresh the board. Your draft is kept.'))} disabled={refreshing || boardConnection === 'unconfigured'}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
-        </div></div>
-        <div className={`board-viewport ${moving ? 'panning' : ''}`} ref={viewport} role="region" aria-label="Shared board view" tabIndex={active && moving ? 0 : -1}
+      <header className="board-heading"><h1>Shared board</h1><p>Leave a mark to show you were here.</p></header>
+      <div className="board-instructions" data-has-stamp={!!stamp}>
+        {!stamp ? <button className="primary-button" onClick={onEdit} disabled={busy}>Make a stamp</button>
+          : <h2>{moving ? 'Look around' : pending || busy ? 'Sharing your mark' : state.placed ? 'Even out the ink' : 'Place your stamp'}</h2>}
+        <p id="board-hint" role="status">{hint}</p>
+        {state.placed && !moving && <button className="lift-button" onClick={() => engine.current?.lift()} disabled={disabled}>Lift stamp <kbd>Esc</kbd></button>}
+      </div>
+      <div className={`board-viewport ${moving ? 'panning' : ''}`} ref={viewport} role="region" aria-label="Shared board view" tabIndex={active && moving ? 0 : -1}
           onPointerDownCapture={e => {
             if (!active || !moving || e.button !== 0 || dragging.current) return
             e.preventDefault(); e.stopPropagation(); e.currentTarget.focus({ preventScroll: true })
@@ -277,11 +264,34 @@ export default function GlobalBoard({ active, stamp, version, onEdit }: Props) {
               {boardConnection === 'unconfigured' && <div className="board-unconfigured">The shared board isn’t connected yet.<br /><span>You can try a local draft here. Sharing will open when storage is ready.</span></div>}
             </div>
           </div>
+      </div>
+      <aside className="board-tools" aria-label="Shared board tools">
+        <div className="board-view-tools">
+          <div className="board-modes" role="group" aria-label="Board interaction"><button aria-pressed={!moving} disabled={!stamp || state.pressed || busy || pending} onClick={() => setPan(false)}>Stamp</button><button ref={moveButton} aria-pressed={moving} onClick={() => { engine.current?.lift(); setPan(true) }} disabled={state.pressed}>Move</button></div>
+          <div className="board-zoom" role="group" aria-label="Board zoom"><button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => changeZoom(Math.max(1,zoom-.5))}>−</button><button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }) }}>Fit</button><button aria-label="Zoom in" disabled={zoom >= 4} onClick={() => changeZoom(Math.min(4,zoom+.5))}>+</button></div>
         </div>
-        <div className="board-bottomline"><p id="board-hint" role="status">{hint}</p><span>Shared marks stay</span></div>
+        {hasDraft && <div className="board-draft-tools">
+          <h2>Review your mark</h2>
+          <p role="status">{pending ? message || 'Checking your share. Retrying keeps the same mark.' : message || 'Only you can see this draft.'}</p>
+          <button className="primary-button board-share" onClick={() => void commit()} disabled={busy || state.pressed || !loaded || boardConnection === 'unconfigured'}>{busy ? 'Sharing…' : pending ? 'Retry sharing' : 'Share to board'}</button>
+          <div className="board-action-pair"><button className="quiet-button" onClick={() => engine.current?.undo()} disabled={disabled || !state.canUndo}>Undo</button><button className="quiet-button" disabled={disabled} onClick={() => { clearLocal(); setMessage('Draft discarded.') }}>Discard</button><button className="text-button" disabled={busy || state.pressed} onClick={() => void downloadDraft()}>Save draft</button></div>
+        </div>}
         {!hasDraft && message && <p className="board-message" role="status" aria-live="polite">{message}</p>}
         {storageWarning && <p className="board-warning" role="alert">{storageWarning}</p>}
-      </div>
+        <details className="board-settings" hidden={!stamp}>
+          <summary>Stamp settings</summary>
+          <div className="board-stamp-controls">
+            <fieldset disabled={disabled || hasDraft || state.count > 0}><legend>Ink</legend><div className="board-inks">{INKS.map(color => <button key={color.value} className={ink === color.value ? 'selected' : ''} aria-label={color.name} aria-pressed={ink === color.value} style={{ '--swatch': color.value } as React.CSSProperties} onClick={() => { setInk(color.value); engine.current!.options.ink = color.value }} />)}</div>{hasDraft && <small>Share or discard to change ink.</small>}</fieldset>
+            <label className="board-control">Size<input aria-label="Shared stamp size" type="range" min="120" max="520" step="10" value={size} disabled={disabled || state.placed} onChange={e => { setSize(+e.target.value); engine.current!.size = +e.target.value; engine.current!.preview() }} /></label>
+            <label className="board-control">Angle <span><input aria-label="Shared stamp angle" type="number" value={state.angle} min="-180" max="180" step="5" disabled={disabled} onChange={e => e.target.value !== '' && engine.current?.setAngle(+e.target.value)} /> °</span></label>
+          </div>
+        </details>
+        {stamp && <div className="board-help"><button className="text-button" onClick={onEdit} disabled={state.pressed || busy}>Edit stamp</button><StampHelp allowSlide={false} /></div>}
+        <div className="board-status">
+          <span>{boardConnection === 'local' ? 'Local shared preview' : boardConnection === 'unconfigured' ? 'Sharing unavailable' : loaded ? `${total} contribution${total === 1 ? '' : 's'}` : 'Opening board…'}</span>
+          <button className="text-button" aria-label="Refresh board" onClick={() => void synchronize().catch(() => setMessage('Couldn’t refresh the board. Your draft is kept.'))} disabled={refreshing || boardConnection === 'unconfigured'}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+        </div>
+      </aside>
     </div>
   </section>
 }
